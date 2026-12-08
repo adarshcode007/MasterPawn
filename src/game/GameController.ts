@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { gameAccuracy } from '../analysis/accuracy';
 import { classifyMove } from '../analysis/classify';
+import { buildFallbackExplanation, fetchLlmExplanation } from '../analysis/explain';
 import { computeWinLoss, scoreToWinPercent } from '../analysis/winPercent';
 import { CoachEngine } from '../engine/coach';
 import { OpponentEngine } from '../engine/opponent';
@@ -360,6 +361,74 @@ class GameController {
     this.cancelInFlight();
     const result: GameResult = store.playerColor === 'w' ? '0-1' : '1-0';
     this.finishGame(result, 'Resigned');
+  }
+
+  async explainCurrentMove(): Promise<void> {
+    const store = useGameStore.getState();
+    const settings = useSettingsStore.getState();
+    const gen = this.generation;
+
+    const lastPlayerMove = [...store.moves].reverse().find((m) => m.by === 'player');
+
+    let targetFen = '';
+    let moveSan = '';
+    let targetLabel = '';
+    let playedSan: string | undefined;
+
+    if (store.hintMove) {
+      targetFen = store.fen;
+      moveSan = store.hintMove.san;
+      targetLabel = 'Engine Hint';
+    } else if (lastPlayerMove && !lastPlayerMove.analyzing) {
+      targetFen = lastPlayerMove.fenBefore;
+      if (lastPlayerMove.label !== 'best' && lastPlayerMove.bestMove) {
+        moveSan = lastPlayerMove.bestMove;
+        targetLabel = 'Best Move';
+        playedSan = lastPlayerMove.san;
+      } else {
+        moveSan = lastPlayerMove.san;
+        targetLabel = lastPlayerMove.label
+          ? lastPlayerMove.label.charAt(0).toUpperCase() + lastPlayerMove.label.slice(1)
+          : 'Played Move';
+      }
+    } else {
+      return;
+    }
+
+    store.setExplaining(true);
+    try {
+      const res = await this.coach.evaluate(targetFen, settings.analysisTimeMs);
+      if (gen !== this.generation) return;
+
+      const input = {
+        fen: targetFen,
+        moveSan,
+        targetLabel,
+        playerColor: store.playerColor,
+        lines: res.lines,
+        playedSan,
+      };
+
+      const useLlm =
+        settings.llmProvider !== 'none' &&
+        (settings.llmApiKey.trim().length > 0 || settings.llmBaseUrl.trim().length > 0);
+
+      const explanation = useLlm
+        ? await fetchLlmExplanation(input, {
+            provider: settings.llmProvider,
+            apiKey: settings.llmApiKey,
+            model: settings.llmModel,
+            baseUrl: settings.llmBaseUrl,
+          })
+        : buildFallbackExplanation(input);
+
+      if (gen !== this.generation) return;
+      useGameStore.getState().setExplanation(explanation);
+    } finally {
+      if (gen === this.generation) {
+        useGameStore.getState().setExplaining(false);
+      }
+    }
   }
 
   private finishGame(result: GameResult, reason: string): void {

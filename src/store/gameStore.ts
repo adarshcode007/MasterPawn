@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { create } from 'zustand';
 import { loadSavedGames } from '../game/storage';
-import type { Color, GameResult, MoveRecord, SavedGame } from '../types';
+import type { Color, GameResult, MoveExplanation, MoveRecord, SavedGame } from '../types';
 
 export interface HintMove {
   from: string;
@@ -26,7 +26,9 @@ interface GameState {
   gameOverReason: string | null;
   isBotThinking: boolean;
   isHintLoading: boolean;
+  isExplaining: boolean;
   hintMove: HintMove | null;
+  explanation: MoveExplanation | null;
   currentEvalWhite: number;
   currentMateWhite: number | undefined;
   engineReady: boolean;
@@ -53,6 +55,8 @@ interface GameState {
   setEval: (cpWhite: number, mateWhite?: number) => void;
   setHintMove: (hint: HintMove | null) => void;
   setHintLoading: (loading: boolean) => void;
+  setExplanation: (explanation: MoveExplanation | null) => void;
+  setExplaining: (explaining: boolean) => void;
   markHintUsed: () => void;
   flipBoard: () => void;
   setGameOver: (result: GameResult, reason: string) => void;
@@ -74,7 +78,9 @@ export const useGameStore = create<GameState>((set) => ({
   gameOverReason: null,
   isBotThinking: false,
   isHintLoading: false,
+  isExplaining: false,
   hintMove: null,
+  explanation: null,
   currentEvalWhite: 20,
   currentMateWhite: undefined,
   engineReady: false,
@@ -99,7 +105,9 @@ export const useGameStore = create<GameState>((set) => ({
       gameOverReason: null,
       isBotThinking: false,
       isHintLoading: false,
+      isExplaining: false,
       hintMove: null,
+      explanation: null,
       currentEvalWhite: 20,
       currentMateWhite: undefined,
       showSummary: false,
@@ -113,6 +121,7 @@ export const useGameStore = create<GameState>((set) => ({
       moves: [...state.moves, move],
       lastMove: { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4) },
       hintMove: null,
+      explanation: null,
     })),
 
   updateMoveAnalysis: (ply, patch) =>
@@ -131,14 +140,17 @@ export const useGameStore = create<GameState>((set) => ({
       gameOverReason: null,
       isBotThinking: false,
       hintMove: null,
+      explanation: null,
       showSummary: false,
     }),
 
   setBotThinking: (isBotThinking) => set({ isBotThinking }),
   setEval: (currentEvalWhite, currentMateWhite) =>
     set({ currentEvalWhite, currentMateWhite }),
-  setHintMove: (hintMove) => set({ hintMove }),
+  setHintMove: (hintMove) => set({ hintMove, explanation: null }),
   setHintLoading: (isHintLoading) => set({ isHintLoading }),
+  setExplanation: (explanation) => set({ explanation }),
+  setExplaining: (isExplaining) => set({ isExplaining }),
   markHintUsed: () => set({ usedHintInGame: true }),
   flipBoard: () =>
     set((state) => ({

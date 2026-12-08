@@ -1,3 +1,4 @@
+import { gameController } from '../game/GameController';
 import { useGameStore } from '../store/gameStore';
 import { LABEL_META } from './labelMeta';
 
@@ -8,24 +9,40 @@ export function FeedbackPanel() {
   const status = useGameStore((s) => s.status);
   const gameOverReason = useGameStore((s) => s.gameOverReason);
   const result = useGameStore((s) => s.result);
+  const explanation = useGameStore((s) => s.explanation);
+  const isExplaining = useGameStore((s) => s.isExplaining);
 
   const lastPlayerMove = [...moves].reverse().find((m) => m.by === 'player');
+  const canExplain =
+    Boolean(hintMove) || Boolean(lastPlayerMove && !lastPlayerMove.analyzing);
 
   return (
     <div
       data-testid="feedback-panel"
-      className="rounded-lg border border-slate-800 bg-slate-900/90 p-3.5 space-y-1.5"
+      className="rounded-lg border border-slate-800 bg-slate-900/90 p-3.5 space-y-2.5"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
           Coach Feedback
         </span>
-        {isBotThinking && (
-          <span className="text-xs text-sky-400 flex items-center gap-1.5">
-            <span className="inline-block w-2.5 h-2.5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
-            Bot thinking…
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {isBotThinking && (
+            <span className="text-xs text-sky-400 flex items-center gap-1.5">
+              <span className="inline-block w-2.5 h-2.5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
+              Bot thinking…
+            </span>
+          )}
+          {canExplain && (
+            <button
+              type="button"
+              disabled={isExplaining}
+              onClick={() => void gameController.explainCurrentMove()}
+              className="px-2.5 py-1 rounded text-xs font-semibold bg-indigo-600/80 hover:bg-indigo-500 disabled:opacity-50 text-white transition"
+            >
+              {isExplaining ? 'Explaining…' : 'Explain'}
+            </button>
+          )}
+        </div>
       </div>
 
       {status === 'gameover' ? (
@@ -79,6 +96,37 @@ export function FeedbackPanel() {
         })()
       ) : (
         <p className="text-sm text-slate-400">Move played: {lastPlayerMove.san}</p>
+      )}
+
+      {explanation && (
+        <div
+          data-testid="move-explanation"
+          className="rounded-md border border-indigo-500/30 bg-slate-950/70 p-2.5 space-y-2 text-xs"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-indigo-300">
+              Why <span className="font-mono">{explanation.moveSan}</span> works
+            </span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+              {explanation.source === 'llm' ? 'AI Coach' : 'Engine Line'}
+            </span>
+          </div>
+          <p className="text-slate-200 leading-relaxed">{explanation.whyItWorks}</p>
+          <div>
+            <span className="font-semibold text-amber-300">Opponent counters: </span>
+            <span className="text-slate-300 leading-relaxed">
+              {explanation.opponentCounters}
+            </span>
+          </div>
+          {explanation.pvLine.length > 0 && (
+            <div className="text-[11px] text-slate-400 font-mono pt-0.5 border-t border-slate-800">
+              Line: {explanation.pvLine.join(' ')}
+            </div>
+          )}
+          {explanation.warning && (
+            <div className="text-[11px] text-amber-400/90">{explanation.warning}</div>
+          )}
+        </div>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import type { AnalysisLine, Color, LlmProvider, MoveExplanation } from '../types';
+import type { AnalysisLine, Color, MoveExplanation, MoveStepReason } from '../types';
 
 export interface ExplainInput {
   fen: string;
@@ -8,14 +8,11 @@ export interface ExplainInput {
   playerColor: Color;
   lines: AnalysisLine[];
   playedSan?: string;
+  recentHistory?: string[];
 }
 
-export interface LlmConfig {
-  provider: LlmProvider;
-  apiKey: string;
-  model: string;
-  baseUrl: string;
-}
+const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODEL = 'openai/gpt-oss-120b';
 
 function uciToMoveObj(uci: string) {
   return {
@@ -58,31 +55,54 @@ function formatEvalFromPlayerPov(
   return `${sign}${pawns.toFixed(1)} pawns`;
 }
 
-function describeMotifs(fen: string, pvUci: string[]): string[] {
+function buildStepBreakdown(fen: string, pvUci: string[], maxMoves: number = 5): MoveStepReason[] {
   const chess = new Chess(fen);
-  const motifs: string[] = [];
-  const limit = Math.min(pvUci.length, 5);
+  const steps: MoveStepReason[] = [];
 
-  for (let i = 0; i < limit; i++) {
+  for (let i = 0; i < Math.min(pvUci.length, maxMoves); i++) {
     const uci = pvUci[i];
     if (uci.length < 4) break;
     try {
       const move = chess.move(uciToMoveObj(uci));
       if (!move) break;
-      const isPlayerMove = i % 2 === 0;
-      if (isPlayerMove) {
-        if (chess.isCheckmate()) motifs.push(`leads to checkmate with ${move.san}`);
-        else if (chess.inCheck()) motifs.push(`delivers check (${move.san})`);
-        if (move.captured) motifs.push(`captures on ${move.to} (${move.san})`);
-        if (move.promotion) motifs.push(`promotes a pawn (${move.san})`);
-        if (move.san === 'O-O' || move.san === 'O-O-O') motifs.push('safeguards the king by castling');
+
+      const actor: 'You' | 'Opponent' = i % 2 === 0 ? 'You' : 'Opponent';
+      const reasons: string[] = [];
+
+      if (chess.isCheckmate()) {
+        reasons.push('delivers checkmate');
+      } else if (chess.inCheck()) {
+        reasons.push('gives check, forcing a response');
       }
+      if (move.captured) {
+        reasons.push(`captures on ${move.to}`);
+      }
+      if (move.promotion) {
+        reasons.push('promotes a pawn');
+      }
+      if (move.san === 'O-O' || move.san === 'O-O-O') {
+        reasons.push('tucks the king to safety and activates the rook');
+      }
+
+      if (reasons.length === 0) {
+        reasons.push(
+          actor === 'You'
+            ? 'improves piece coordination and advances the plan'
+            : 'defends against the immediate threat',
+        );
+      }
+
+      steps.push({
+        move: move.san,
+        actor,
+        why: reasons.join(' and '),
+      });
     } catch {
       break;
     }
   }
 
-  return Array.from(new Set(motifs));
+  return steps;
 }
 
 export function buildFallbackExplanation(input: ExplainInput): MoveExplanation {
@@ -91,47 +111,53 @@ export function buildFallbackExplanation(input: ExplainInput): MoveExplanation {
 
   const pvUci = primary?.pv ?? [];
   const pvSan = uciPvToSan(input.fen, pvUci, 6);
+  const moveBreakdown = buildStepBreakdown(input.fen, pvUci, 5);
   const evalText = primary
     ? formatEvalFromPlayerPov(primary.cpWhite, primary.mate, input.playerColor)
     : 'balanced';
 
-  const motifs = describeMotifs(input.fen, pvUci);
-  const motifText =
-    motifs.length > 0
-      ? `In the main continuation, it ${motifs.slice(0, 3).join(', ')}.`
-      : 'It improves piece activity and maintains control over key squares.';
-
-  const whyItWorks = `${input.moveSan} gives an evaluation of ${evalText}. ${motifText}`;
+  const hasSacrificeOrCapture = moveBreakdown[0]?.why.includes('captures') ?? false;
+  const thoughtProcess = hasSacrificeOrCapture
+    ? `${input.moveSan} initiates concrete forcing play (${evalText}) to seize the initiative and open lines against the opponent.`
+    : `${input.moveSan} sets up a strong long-term plan (${evalText}) by improving piece activity and controlling key squares.`;
 
   let opponentCounters = 'No strong counter-play found in the immediate engine line.';
   if (pvSan.length >= 2) {
     const reply = pvSan[1];
     const followUp = pvSan[2];
     opponentCounters = followUp
-      ? `The opponent's strongest reply is ${reply}, after which you can continue with ${followUp}.`
-      : `The opponent's best practical reply is ${reply}.`;
+      ? `The opponent's toughest reply is ${reply}, which you meet with ${followUp}.`
+      : `The opponent's most resilient reply is ${reply}.`;
   } else if (secondary && secondary.pv.length > 0) {
     const altSan = uciPvToSan(input.fen, secondary.pv, 3);
     if (altSan.length > 0) {
-      opponentCounters = `An alternative line for comparison starts with ${altSan.join(' ')}.`;
+      opponentCounters = `An alternative defensive try starts with ${altSan.join(' ')}.`;
     }
   }
 
   return {
     moveSan: input.moveSan,
     targetLabel: input.targetLabel,
-    whyItWorks,
+    thoughtProcess,
+    moveBreakdown,
     opponentCounters,
     pvLine: pvSan,
     source: 'engine',
   };
 }
 
-export async function fetchLlmExplanation(
+export async function fetchGroqExplanation(
   input: ExplainInput,
-  config: LlmConfig,
+  apiKey: string,
 ): Promise<MoveExplanation> {
   const fallback = buildFallbackExplanation(input);
+  if (!apiKey.trim()) {
+    return {
+      ...fallback,
+      warning: 'VITE_GROQ_API_KEY not found in .env; showing Stockfish line analysis.',
+    };
+  }
+
   const primary = input.lines[0];
   const secondary = input.lines[1];
 
@@ -141,97 +167,97 @@ export async function fetchLlmExplanation(
     ? formatEvalFromPlayerPov(primary.cpWhite, primary.mate, input.playerColor)
     : 'unknown';
 
-  const systemPrompt =
-    'You are a concise chess coach. Explain ONLY using the provided FEN and Stockfish lines—never invent illegal moves. Respond in valid JSON with two string fields: "whyItWorks" (2-3 sentences on the long-term tactical/strategic plan) and "opponentCounters" (1-2 sentences on the opponent\'s best replies and how to meet them).';
+  const systemPrompt = [
+    'You are an intuitive, human-like Grandmaster chess coach helping a student build real chess intuition and multi-order thinking.',
+    'Explain the WHY behind every move in plain, vivid English: what the player was thinking, any short-term sacrifice to execute a long-term plan (like opening diagonals, dragging out the king, or exploiting an undefended piece), and how 1st-order -> 2nd-order -> 3rd-order consequences unfold.',
+    'CRITICAL GROUNDING RULE: Only reference moves that are legal from the given FEN and grounded in the provided Stockfish lines. Never invent illegal moves or raw engine jargon like "centipawns".',
+    'Respond strictly in valid JSON with this exact shape:',
+    '{',
+    '  "thoughtProcess": "2-3 sentences explaining the big-picture intuition, what we were thinking, and any short-term sacrifice for a long-term plan.",',
+    '  "moveBreakdown": [{ "move": "Bxh7+", "actor": "You", "why": "short intuitive reason for this specific move in the sequence" }],',
+    '  "opponentCounters": "2 sentences on the opponent\'s best defensive counters (including alternatives if they decline or defend) and how you answer them."',
+    '}',
+  ].join('\n');
+
+  const numberedLine = pv1San
+    .map((san, idx) => `${idx % 2 === 0 ? 'You' : 'Opponent'}: ${san}`)
+    .join(' -> ');
 
   const userPrompt = [
     `FEN: ${input.fen}`,
-    `Side to move: ${input.playerColor === 'w' ? 'White' : 'Black'}`,
+    `Your color: ${input.playerColor === 'w' ? 'White' : 'Black'}`,
+    input.recentHistory && input.recentHistory.length > 0
+      ? `Recent moves leading here: ${input.recentHistory.join(' ')}`
+      : null,
     `Move to explain: ${input.moveSan} (${input.targetLabel})`,
     input.playedSan && input.playedSan !== input.moveSan
-      ? `Player actually played: ${input.playedSan}`
+      ? `What you actually played: ${input.playedSan} (explain briefly why ${input.moveSan} was stronger)`
       : null,
-    `Engine evaluation after ${input.moveSan}: ${eval1}`,
-    `Stockfish best continuation (SAN): ${pv1San.join(' ') || input.moveSan}`,
-    pv2San.length > 0 ? `Stockfish 2nd line (SAN): ${pv2San.join(' ')}` : null,
+    `Resulting advantage after ${input.moveSan}: ${eval1}`,
+    `Stockfish verified main continuation: ${numberedLine || input.moveSan}`,
+    pv2San.length > 0 ? `Stockfish 2nd alternative line: ${pv2San.join(' ')}` : null,
   ]
     .filter(Boolean)
     .join('\n');
 
   try {
-    let rawText = '';
+    const res = await fetch(GROQ_CHAT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey.trim()}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        temperature: 0.35,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
 
-    if (config.provider === 'gemini') {
-      const model = config.model.trim() || 'gemini-2.5-flash';
-      const base =
-        config.baseUrl.trim() ||
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const url = base.includes('key=')
-        ? base
-        : `${base}${base.includes('?') ? '&' : '?'}key=${encodeURIComponent(config.apiKey.trim())}`;
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
-        }),
-      });
-      if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    } else if (config.provider === 'openai') {
-      const model = config.model.trim() || 'gpt-4o-mini';
-      const base = (config.baseUrl.trim() || 'https://api.openai.com/v1').replace(/\/$/, '');
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (config.apiKey.trim()) {
-        headers.Authorization = `Bearer ${config.apiKey.trim()}`;
-      }
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model,
-          temperature: 0.3,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      rawText = data.choices?.[0]?.message?.content ?? '';
-    } else {
-      return fallback;
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`Groq HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 120)}` : ''}`);
     }
 
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const rawText = data.choices?.[0]?.message?.content ?? '';
     const parsed = JSON.parse(rawText) as {
-      whyItWorks?: string;
+      thoughtProcess?: string;
+      moveBreakdown?: Array<{ move?: string; actor?: string; why?: string }>;
       opponentCounters?: string;
     };
 
-    if (!parsed.whyItWorks || !parsed.opponentCounters) {
+    if (!parsed.thoughtProcess || !parsed.opponentCounters) {
       throw new Error('Incomplete LLM JSON response');
     }
 
+    const breakdown: MoveStepReason[] = Array.isArray(parsed.moveBreakdown)
+      ? parsed.moveBreakdown
+          .filter((s) => s.move && s.why)
+          .map((s) => ({
+            move: String(s.move),
+            actor: s.actor === 'Opponent' ? 'Opponent' : 'You',
+            why: String(s.why),
+          }))
+      : fallback.moveBreakdown;
+
     return {
       ...fallback,
-      whyItWorks: parsed.whyItWorks,
+      thoughtProcess: parsed.thoughtProcess,
+      moveBreakdown: breakdown.length > 0 ? breakdown : fallback.moveBreakdown,
       opponentCounters: parsed.opponentCounters,
       source: 'llm',
     };
   } catch (err) {
     return {
       ...fallback,
-      warning: `LLM unavailable (${err instanceof Error ? err.message : 'error'}); showing Stockfish line analysis.`,
+      warning: `Groq unavailable (${err instanceof Error ? err.message : 'error'}); showing Stockfish line analysis.`,
     };
   }
 }

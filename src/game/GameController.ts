@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { gameAccuracy } from '../analysis/accuracy';
 import { classifyMove } from '../analysis/classify';
-import { buildFallbackExplanation, fetchLlmExplanation } from '../analysis/explain';
+import { buildFallbackExplanation, fetchGroqExplanation } from '../analysis/explain';
 import { computeWinLoss, scoreToWinPercent } from '../analysis/winPercent';
 import { CoachEngine } from '../engine/coach';
 import { OpponentEngine } from '../engine/opponent';
@@ -400,6 +400,13 @@ class GameController {
       const res = await this.coach.evaluate(targetFen, settings.analysisTimeMs);
       if (gen !== this.generation) return;
 
+      const historyUpToTarget = store.hintMove
+        ? store.moves.slice(-8).map((m) => m.san)
+        : store.moves
+            .slice(0, Math.max(0, (lastPlayerMove?.ply ?? 1) - 1))
+            .slice(-8)
+            .map((m) => m.san);
+
       const input = {
         fen: targetFen,
         moveSan,
@@ -407,19 +414,14 @@ class GameController {
         playerColor: store.playerColor,
         lines: res.lines,
         playedSan,
+        recentHistory: historyUpToTarget,
       };
 
-      const useLlm =
-        settings.llmProvider !== 'none' &&
-        (settings.llmApiKey.trim().length > 0 || settings.llmBaseUrl.trim().length > 0);
+      const groqApiKey =
+        (import.meta.env.VITE_GROQ_API_KEY as string | undefined)?.trim() ?? '';
 
-      const explanation = useLlm
-        ? await fetchLlmExplanation(input, {
-            provider: settings.llmProvider,
-            apiKey: settings.llmApiKey,
-            model: settings.llmModel,
-            baseUrl: settings.llmBaseUrl,
-          })
+      const explanation = groqApiKey
+        ? await fetchGroqExplanation(input, groqApiKey)
         : buildFallbackExplanation(input);
 
       if (gen !== this.generation) return;

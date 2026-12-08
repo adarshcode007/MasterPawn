@@ -1,5 +1,5 @@
 import { useSettingsStore } from '../store/settingsStore';
-import type { AnalysisTimeMs, LlmProvider } from '../types';
+import type { AnalysisTimeMs } from '../types';
 
 interface SettingsPanelProps {
   open: boolean;
@@ -16,21 +16,16 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const analysisTimeMs = useSettingsStore((s) => s.analysisTimeMs);
   const showBestMoveArrow = useSettingsStore((s) => s.showBestMoveArrow);
   const showEvalBar = useSettingsStore((s) => s.showEvalBar);
-  const llmProvider = useSettingsStore((s) => s.llmProvider);
-  const llmApiKey = useSettingsStore((s) => s.llmApiKey);
-  const llmModel = useSettingsStore((s) => s.llmModel);
-  const llmBaseUrl = useSettingsStore((s) => s.llmBaseUrl);
 
   const setAnalysisTimeMs = useSettingsStore((s) => s.setAnalysisTimeMs);
   const setShowBestMoveArrow = useSettingsStore((s) => s.setShowBestMoveArrow);
   const setShowEvalBar = useSettingsStore((s) => s.setShowEvalBar);
-  const updateSettings = useSettingsStore((s) => s.updateSettings);
 
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+      <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-100">Settings</h2>
           <button
@@ -83,81 +78,6 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
               className="w-4 h-4 accent-sky-500"
             />
           </label>
-        </div>
-
-        <div className="space-y-3 pt-2 border-t border-slate-800">
-          <div>
-            <span className="block text-sm text-slate-300 font-medium">
-              Move Explanation (Explain Button)
-            </span>
-            <p className="text-xs text-slate-500">
-              Grounded in Stockfish&apos;s PV lines. Add an LLM key for richer plain-English reasoning.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { value: 'none', label: 'Engine Only' },
-                { value: 'gemini', label: 'Gemini API' },
-                { value: 'openai', label: 'OpenAI / Proxy' },
-              ] as Array<{ value: LlmProvider; label: string }>
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => updateSettings({ llmProvider: opt.value })}
-                className={`py-1.5 px-2 rounded-lg border text-xs font-medium transition ${
-                  llmProvider === opt.value
-                    ? 'bg-indigo-500/20 border-indigo-400 text-indigo-300'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {llmProvider !== 'none' && (
-            <div className="space-y-2.5">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">API Key</label>
-                <input
-                  type="password"
-                  value={llmApiKey}
-                  onChange={(e) => updateSettings({ llmApiKey: e.target.value })}
-                  placeholder={llmProvider === 'gemini' ? 'AIza...' : 'sk-...'}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Model</label>
-                <input
-                  type="text"
-                  value={llmModel}
-                  onChange={(e) => updateSettings({ llmModel: e.target.value })}
-                  placeholder={llmProvider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">
-                  Custom Base URL (optional proxy)
-                </label>
-                <input
-                  type="text"
-                  value={llmBaseUrl}
-                  onChange={(e) => updateSettings({ llmBaseUrl: e.target.value })}
-                  placeholder={
-                    llmProvider === 'gemini'
-                      ? 'Leave blank for Google AI Studio'
-                      : 'https://api.openai.com/v1'
-                  }
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100"
-                />
-              </div>
-            </div>
-          )}
         </div>
 
         <div className="flex justify-end pt-1">

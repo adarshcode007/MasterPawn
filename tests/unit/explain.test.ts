@@ -27,6 +27,10 @@ describe('explain', () => {
 
     expect(explanation.source).toBe('engine');
     expect(explanation.pvLine).toEqual(['e4', 'e5', 'Nf3']);
+    expect(explanation.thoughtProcess).toContain('e4');
+    expect(explanation.moveBreakdown).toHaveLength(3);
+    expect(explanation.moveBreakdown[0].actor).toBe('You');
+    expect(explanation.moveBreakdown[1].actor).toBe('Opponent');
     expect(explanation.opponentCounters).toContain('e5');
     expect(explanation.opponentCounters).toContain('Nf3');
   });

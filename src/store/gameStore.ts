@@ -29,6 +29,8 @@ interface GameState {
   isExplaining: boolean;
   hintMove: HintMove | null;
   explanation: MoveExplanation | null;
+  viewingPly: number | null;
+  previewArrow: { from: string; to: string } | null;
   currentEvalWhite: number;
   currentMateWhite: number | undefined;
   engineReady: boolean;
@@ -57,6 +59,8 @@ interface GameState {
   setHintLoading: (loading: boolean) => void;
   setExplanation: (explanation: MoveExplanation | null) => void;
   setExplaining: (explaining: boolean) => void;
+  setViewingPly: (ply: number | null) => void;
+  setPreviewArrow: (arrow: { from: string; to: string } | null) => void;
   markHintUsed: () => void;
   flipBoard: () => void;
   setGameOver: (result: GameResult, reason: string) => void;
@@ -81,6 +85,8 @@ export const useGameStore = create<GameState>((set) => ({
   isExplaining: false,
   hintMove: null,
   explanation: null,
+  viewingPly: null,
+  previewArrow: null,
   currentEvalWhite: 20,
   currentMateWhite: undefined,
   engineReady: false,
@@ -108,6 +114,8 @@ export const useGameStore = create<GameState>((set) => ({
       isExplaining: false,
       hintMove: null,
       explanation: null,
+      viewingPly: null,
+      previewArrow: null,
       currentEvalWhite: 20,
       currentMateWhite: undefined,
       showSummary: false,
@@ -122,6 +130,8 @@ export const useGameStore = create<GameState>((set) => ({
       lastMove: { from: move.uci.slice(0, 2), to: move.uci.slice(2, 4) },
       hintMove: null,
       explanation: null,
+      viewingPly: null,
+      previewArrow: null,
     })),
 
   updateMoveAnalysis: (ply, patch) =>
@@ -141,6 +151,8 @@ export const useGameStore = create<GameState>((set) => ({
       isBotThinking: false,
       hintMove: null,
       explanation: null,
+      viewingPly: null,
+      previewArrow: null,
       showSummary: false,
     }),
 
@@ -149,8 +161,10 @@ export const useGameStore = create<GameState>((set) => ({
     set({ currentEvalWhite, currentMateWhite }),
   setHintMove: (hintMove) => set({ hintMove, explanation: null }),
   setHintLoading: (isHintLoading) => set({ isHintLoading }),
-  setExplanation: (explanation) => set({ explanation }),
+  setExplanation: (explanation) => set({ explanation, previewArrow: null }),
   setExplaining: (isExplaining) => set({ isExplaining }),
+  setViewingPly: (viewingPly) => set({ viewingPly }),
+  setPreviewArrow: (previewArrow) => set({ previewArrow }),
   markHintUsed: () => set({ usedHintInGame: true }),
   flipBoard: () =>
     set((state) => ({

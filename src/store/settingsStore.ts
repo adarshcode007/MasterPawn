@@ -20,10 +20,6 @@ export const useSettingsStore = create<SettingsState>()(
       analysisTimeMs: 700,
       showBestMoveArrow: true,
       showEvalBar: true,
-      llmProvider: 'none',
-      llmApiKey: '',
-      llmModel: 'gemini-2.5-flash',
-      llmBaseUrl: '',
 
       setBotRating: (botRating) => set({ botRating }),
       setPlayerColor: (playerColor) => set({ playerColor }),

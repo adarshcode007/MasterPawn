@@ -7,7 +7,7 @@ interface EvalBarProps {
 
 function formatEvalText(cpWhite: number, mateWhite?: number): string {
   if (mateWhite !== undefined) {
-    return `${mateWhite > 0 ? '+' : '-'}M${Math.abs(mateWhite)}`;
+    return `${mateWhite > 0 ? '' : '-'}M${Math.abs(mateWhite)}`;
   }
   const pawns = cpWhite / 100;
   const sign = pawns > 0.05 ? '+' : '';
@@ -24,21 +24,18 @@ export function EvalBar({ layout = 'vertical' }: EvalBarProps) {
   const whiteAdvantage = mateWhite !== undefined ? mateWhite > 0 : cpWhite >= 0;
 
   if (layout === 'horizontal') {
-    const whiteWidth = `${whiteWin}%`;
     return (
       <div
-        className="w-full h-6 rounded-md overflow-hidden bg-slate-800 border border-slate-700 flex items-center relative"
+        className="w-full flex items-center gap-2 select-none"
         aria-label={`Evaluation ${label}`}
       >
-        <div
-          className="h-full bg-slate-100 transition-all duration-300"
-          style={{ width: whiteWidth }}
-        />
-        <span
-          className={`absolute inset-0 flex items-center justify-center text-xs font-semibold ${
-            whiteWin > 55 ? 'text-slate-900' : 'text-slate-100'
-          }`}
-        >
+        <div className="flex-1 h-2 rounded-full overflow-hidden bg-slate-800 border border-slate-700">
+          <div
+            className="h-full bg-slate-100 transition-all duration-300"
+            style={{ width: `${whiteWin}%` }}
+          />
+        </div>
+        <span className="font-mono text-[11px] font-bold text-slate-200 w-10 text-right shrink-0">
           {label}
         </span>
       </div>
@@ -49,7 +46,7 @@ export function EvalBar({ layout = 'vertical' }: EvalBarProps) {
 
   return (
     <div
-      className="w-8 h-[560px] max-h-full rounded-md overflow-hidden bg-slate-800 border border-slate-700 relative flex flex-col justify-end select-none"
+      className="w-7 h-full rounded-xl overflow-hidden bg-slate-800 border border-slate-700 relative flex flex-col select-none shrink-0"
       aria-label={`Evaluation ${label}`}
     >
       <div
@@ -67,7 +64,7 @@ export function EvalBar({ layout = 'vertical' }: EvalBarProps) {
         }}
       />
       <span
-        className={`absolute left-0 right-0 text-center text-[10px] font-bold px-0.5 ${
+        className={`absolute left-0 right-0 text-center text-[10px] font-bold font-mono px-0.5 ${
           whiteAdvantage
             ? whiteBottom
               ? 'bottom-1.5 text-slate-900'

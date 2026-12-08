@@ -10,8 +10,6 @@ export type Label =
 
 export type AnalysisTimeMs = 400 | 700 | 1500;
 
-export type LlmProvider = 'none' | 'gemini' | 'openai';
-
 export interface GameSettings {
   botRating: number; // 800 to 2800
   playerColor: 'w' | 'b' | 'random';
@@ -19,16 +17,19 @@ export interface GameSettings {
   analysisTimeMs: AnalysisTimeMs;
   showBestMoveArrow: boolean;
   showEvalBar: boolean;
-  llmProvider: LlmProvider;
-  llmApiKey: string;
-  llmModel: string;
-  llmBaseUrl: string;
+}
+
+export interface MoveStepReason {
+  move: string;
+  actor: 'You' | 'Opponent';
+  why: string;
 }
 
 export interface MoveExplanation {
   moveSan: string;
   targetLabel: string;
-  whyItWorks: string;
+  thoughtProcess: string;
+  moveBreakdown: MoveStepReason[];
   opponentCounters: string;
   pvLine: string[];
   source: 'engine' | 'llm';
@@ -59,7 +60,7 @@ export type GameResult = '1-0' | '0-1' | '1/2-1/2' | '*';
 export interface SavedGame {
   id: string;
   date: string;
-  settings: Omit<GameSettings, 'llmProvider' | 'llmApiKey' | 'llmModel' | 'llmBaseUrl'>;
+  settings: GameSettings;
   playerColor: Color;
   pgn: string;
   moves: MoveRecord[];
